@@ -2,10 +2,10 @@ import datetime
 import json
 from pathlib import Path
 
-START_DATE = datetime.date(2026, 9, 17)
-V1_WEEK_COUNT = 12
+START_DATE = datetime.date(2026, 11, 3)
+V1_WEEK_COUNT = 6
 REVIEW_OFFSETS = [1, 3, 7, 14, 28]
-OUTPUT_PATH = Path(__file__).with_name("schedule.json")
+OUTPUT_PATH = Path(__file__).with_name("schedule_v3.json")
 
 schedule = {}
 

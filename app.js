@@ -17,9 +17,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   currentVersion = params.get("v") || "1";
 
   // 버전별 마스터 파일 선택
-  const masterFile = currentVersion === "2" 
-    ? "master_week-1-8_v2.txt" 
-    : "master_week-1-12_v1.txt";
+  const masterFiles = {
+    "1": "master_week-1-12_v1.txt",
+    "2": "master_week-1-8_v2.txt",
+    "3": "master_week-1-6_v3.txt",
+  };
+  const masterFile = masterFiles[currentVersion] || masterFiles["1"];
 
   try {
     // 마스터 데이터 전체 불러오기
