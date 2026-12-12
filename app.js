@@ -1,837 +1,443 @@
-const homePage = document.getElementById("home");
-const stagePage = document.getElementById("stage");
-const stageContent = document.getElementById("stage-content");
+"use strict";
 
-// 모드 설정: "normal" 또는 "auto"
-let mode = "auto"; // 필요시 "auto"로 바꿔서 자동 모드 실행
+const sets = {
+  "1": "master_week-1-12_v1.txt",
+  "2": "master_week-1-8_v2.txt",
+  "3": "master_week-1-6_v3.txt"
+};
+const stages = [
+  { title: "단어 카드", description: "그림과 단어를 함께 보고 익혀요" },
+  { title: "그림 찾기", description: "단어와 어울리는 그림을 골라보세요" },
+  { title: "단어 읽기", description: "단어를 소리 내어 읽고 따라 해요" },
+  { title: "한 글자씩 듣기", description: "글자를 하나씩 천천히 들어보세요" },
+  { title: "글자 찾기", description: "그림을 보고 글자를 차례대로 골라요" }
+];
+const $ = id => document.getElementById(id);
+const home = $("home");
+const stage = $("stage");
+const content = $("stage-content");
+const feedback = $("feedback");
+const versionSelect = $("version");
+const weekSelect = $("week");
+const status = $("load-status");
+const stageButtons = [...document.querySelectorAll("[data-stage]")];
+let weeks = [];
 let words = [];
 let currentIndex = 0;
-let currentVersion = "1";
+let currentStage = 1;
+let renderId = 0;
+let loadId = 0;
+let demoId = 0;
+let demoRunning = false;
+let solved = false;
 
-document.addEventListener("DOMContentLoaded", async () => {
-  updateTabTitle();
-  warmUpSpeechEngine();
-
-  const params = new URLSearchParams(window.location.search);
-  const weekParam = params.get("week") || "Week01";
-  currentVersion = params.get("v") || "1";
-
-  // 버전별 마스터 파일 선택
-  const masterFiles = {
-    "1": "master_week-1-12_v1.txt",
-    "2": "master_week-1-8_v2.txt",
-    "3": "master_week-1-6_v3.txt",
-  };
-  const masterFile = masterFiles[currentVersion] || masterFiles["1"];
-
-  try {
-    // 마스터 데이터 전체 불러오기
-    const response = await fetch(masterFile);
-    const text = await response.text();
-
-    // 줄 단위로 나누기
-    const lines = text.trim().split(/\r?\n/);
-
-    // Week01 → 첫 번째 줄, Week02 → 두 번째 줄
-    const weekNumber = parseInt(weekParam.replace("Week", ""), 10);
-    const lineIndex = weekNumber - 1;
-
-    // 해당 줄의 단어들을 배열로 변환 (개수는 주차마다 달라도 OK)
-    words = lines[lineIndex]
-      .split(",")
-      .map(w => w.trim())
-      .filter(w => w.length > 0); // 빈칸 제거
-
-  } catch (err) {
-    console.error("단어 파일을 불러오지 못했습니다:", err);
-    words = [];
-  }
-
-  shuffleWords();
-});
-
-// F5 키 이벤트 → auto Mode일 때만 자동 진행
-document.addEventListener("keydown", (e) => {
-  if (mode === "auto" && (e.key === "F5" || e.code === "F5")) {
-    e.preventDefault(); // 기본 새로고침 방지
-    console.log("auto Mode 시작!");
-    startAutoMode();
-  }
-});
-
-function getWeekParam() {
-  const params = new URLSearchParams(window.location.search);
-  return params.get("week") || "Week01"; // 기본값 Week01
-}
-
-function updateTabTitle() {
-  const week = getWeekParam(); // 예: "Week45"
-  const weekNumber = parseInt(week.replace("Week", ""), 10); // → 45
-  document.title = `유아 단어 학습 프로그램 - ${weekNumber}주차`;
-}
-
-// 홈 → 단계 시작
-function startStage(stageNumber) {
-  homePage.classList.add("hidden");
-  stagePage.classList.remove("hidden");
-  currentStage = stageNumber;
-
-  if (stageNumber === 1) {
-    document.getElementById("stage-main-title").textContent = "1단계: 단어 카드";
-    document.getElementById("stage-subtitle").textContent = "단어와 그림을 함께 보고 익혀요";
-    showStage1();
-  }
-
-  if (stageNumber === 2) {
-    document.getElementById("stage-main-title").textContent = "2단계: 그림 찾기";
-    document.getElementById("stage-subtitle").textContent = "단어와 맞는 그림을 골라보세요";
-    showStage2();
-  }
-  
-  if (stageNumber === 3) {
-    document.getElementById("stage-main-title").textContent = "3단계: 단어 읽기";
-    document.getElementById("stage-subtitle").textContent = "단어를 직접 읽어보고 따라해요";
-    showStage3();
-  }
-  
-  if (stageNumber === 4) {
-    document.getElementById("stage-main-title").textContent = "4단계: 한 글자씩 듣기";
-    document.getElementById("stage-subtitle").textContent = "글자를 하나씩 소리로 들어보세요";
-    showStage4();
-  }
-
-  if (stageNumber === 5) {
-    document.getElementById("stage-main-title").textContent = "5단계: 글자 찾기";
-    document.getElementById("stage-subtitle").textContent = "단어를 구성하는 글자를 찾아 맞춰보세요";
-    showStage5();
-  }
-}
-
-// 홈으로 돌아가기
-function goHome() {
-  stagePage.classList.add("hidden");
-  homePage.classList.remove("hidden");
-
-  // progress 초기화
-  const progress = document.getElementById("progress");
-  if (progress) {
-    progress.remove(); // DOM에서 완전히 제거
-  }
-
-  // 필요하다면 currentIndex도 초기화
-  currentIndex = 0;
-}
-
-function shuffleWords() {
-  for (let i = words.length - 1; i > 0; i--) {
+function shuffle(items) {
+  const result = [...items];
+  for (let i = result.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
-    [words[i], words[j]] = [words[j], words[i]];
+    [result[i], result[j]] = [result[j], result[i]];
   }
+  return result;
+}
+
+function displayWord(word) {
+  return word.replace(/\(.*?\)/g, "").trim();
+}
+
+function setStatus(message, isError = false) {
+  status.textContent = message;
+  status.classList.toggle("error", isError);
+}
+
+function setEnabled(enabled) {
+  stageButtons.forEach(button => { button.disabled = !enabled; });
+  $("shuffle").disabled = !enabled;
+  $("demo").disabled = !enabled && !demoRunning;
+}
+
+function updateUrl() {
+  const url = new URL(location.href);
+  url.searchParams.set("v", versionSelect.value);
+  url.searchParams.set("week", `Week${String(weekSelect.value).padStart(2, "0")}`);
+  history.replaceState(null, "", url);
+  document.title = `말랑말랑 단어 놀이터 - ${weekSelect.value}주차`;
+}
+
+function selectWeek() {
+  words = shuffle(weeks[Number(weekSelect.value) - 1] || []);
   currentIndex = 0;
-}
-
-document.addEventListener("DOMContentLoaded", () => {
-  const shuffleIcon = document.getElementById("shuffle-icon");
-  if (shuffleIcon) {
-    shuffleIcon.onclick = () => {
-      shuffleWords();
-
-      // 흔들림 애니메이션 적용
-      shuffleIcon.classList.add("shake");
-
-      // 애니메이션 끝나면 클래스 제거 (원래 상태로 복귀)
-      setTimeout(() => shuffleIcon.classList.remove("shake"), 500);
-    };
-  }
-});
-
-
-// 괄호 안 설명 제거 → 화면 표시/소리 출력용
-function getDisplayWord(word) {
-  return word.replace(/\(.*?\)/g, "");
-}
-
-// 그림 파일명 찾기 → 괄호 포함 그대로 사용 및 버전별 경로 적용
-function getImageFile(word) {
-  const imgFolder = currentVersion === "2" ? "img_v2" : "img_v1";
-  return `${imgFolder}/${word}.png`;
-}
-
-function updateProgress() {
-  let progressDiv = document.getElementById("progress");
-  if (!progressDiv) {
-    progressDiv = document.createElement("div");
-    progressDiv.id = "progress";
-    progressDiv.className = "progress-indicator";
-    document.body.appendChild(progressDiv);
-  }
-  progressDiv.textContent = `${currentIndex + 1} / ${words.length}`;
-}
-
-function createSpeakerIcon(word, delay = 2000) {
-  const speakerIcon = document.createElement("div");
-  speakerIcon.id = "speaker-icon";
-  speakerIcon.textContent = "🔊";
-  speakerIcon.className = "speaker-icon";
-  speakerIcon.style.visibility = "hidden";
-
-  speakerIcon.onclick = () => {
-    // 스피커 숨김 + 화살표 숨김
-    speakerIcon.style.visibility = "hidden";
-    hideArrows();
-
-    // 발음 출력
-    speakWord(getDisplayWord(word));
-
-    // 일정 시간 후 다시 표시
-    setTimeout(() => {
-      speakerIcon.style.visibility = "visible";
-      showArrows(); // 스피커가 다시 나타날 때 화살표도 표시
-    }, delay);
-  };
-
-  return speakerIcon;
-}
-
-// 단어 카드 표시
-function showStage1() {
-  stageContent.innerHTML = "";
-
-  const word = words[currentIndex];
-  if (!word) return;
-
-  // 진행 상황 표시
-  updateProgress();
-
-  // 시작 시 화살표 숨김
-  hideArrows();
-
-  const container = document.createElement("div");
-  container.className = "word-container";
-
-  const img = document.createElement("img");
-  img.src = getImageFile(word);                // 괄호 포함된 파일명
-  img.alt = getDisplayWord(word);              // 괄호 제거된 표시
-  img.style.visibility = "hidden";
-  container.appendChild(img);
-
-  const wordDiv = document.createElement("div");
-  wordDiv.className = "word-card";
-  wordDiv.textContent = getDisplayWord(word);  // 괄호 제거된 표시
-  wordDiv.style.visibility = "hidden";
-  container.appendChild(wordDiv);
-
-  stageContent.appendChild(container);
-
-  // 공용 스피커 아이콘 활용
-  const speakerIcon = createSpeakerIcon(word);
-  stageContent.appendChild(speakerIcon);
-
-  // 순차적으로 표시
-  setTimeout(() => {
-    img.style.visibility = "visible"; // 그림 표시
-
-    // 그림이 나타날 때 엔진 준비시키기
-    warmUpSpeechEngine();
-  }, 500);
-
-  setTimeout(() => {
-    wordDiv.style.visibility = "visible"; // 단어 표시
-  }, 1000);
-
-  setTimeout(() => {
-    speakWord(getDisplayWord(word)); // 단어 발음 출력
-  }, 1500);
-
-  setTimeout(() => {
-    speakerIcon.style.visibility = "visible"; // 스피커 표시
-
-    // 모든 표시가 끝난 뒤 화살표 다시 보여주기
-    showArrows();
-  }, 2000);
-}
-
-function showStage2() {
-  stageContent.innerHTML = "";
-
-  const word = words[currentIndex];
-  if (!word) return;
-
-  updateProgress();
-
-  // 시작 시 화살표 숨김
-  hideArrows();
-
-  const container = document.createElement("div");
-  container.className = "stage2-container";
-
-  const wordDiv = document.createElement("div");
-  wordDiv.className = "stage2-word";
-  wordDiv.textContent = getDisplayWord(word);
-  container.appendChild(wordDiv);
-
-  const imagesContainer = document.createElement("div");
-  imagesContainer.className = "stage2-images";
-
-  // 정답 그림
-  const correctImg = document.createElement("img");
-  correctImg.src = getImageFile(word);
-  correctImg.alt = getDisplayWord(word);
-  correctImg.className = "stage2-image";
-
-  correctImg.onclick = () => {
-    correctImg.classList.add("correct-circle");
-    speakWord(getDisplayWord(word));
-
-    setTimeout(() => {
-      if (currentIndex < words.length - 1) {
-        currentIndex++;
-        showStage2();
-      }
-    }, 2500);
-  };
-
-  // 정답과 같은 표시 단어를 가진 모든 원본 제거
-  const correctDisplay = getDisplayWord(word);
-  let dummyWords = words.filter(w => getDisplayWord(w) !== correctDisplay);
-
-  // 랜덤으로 2개 선택
-  dummyWords = dummyWords.sort(() => 0.5 - Math.random()).slice(0, 2);
-
-  const options = [correctImg];
-
-  dummyWords.forEach(dw => {
-    const img = document.createElement("img");
-    img.src = getImageFile(dw);
-    img.alt = getDisplayWord(dw);
-    img.className = "stage2-image";
-
-    img.onclick = () => {
-      img.classList.add("wrong-square");
-      speakWord(getDisplayWord(dw));
-    };
-
-    options.push(img);
-  });
-
-  options.sort(() => 0.5 - Math.random());
-  options.forEach(img => imagesContainer.appendChild(img));
-
-  container.appendChild(imagesContainer);
-  stageContent.appendChild(container);
-
-  warmUpSpeechEngine();
-
-  setTimeout(() => {
-    const speakerIcon = createSpeakerIcon(getDisplayWord(word));
-    speakerIcon.style.visibility = "visible";
-    stageContent.appendChild(speakerIcon);
-    
-    // 스피커 아이콘이 나타날 때 화살표도 다시 표시
-    showArrows();
-  }, 500);
-}
-
-function showStage3() {
-  stageContent.innerHTML = "";
-
-  const word = words[currentIndex];
-  if (!word) return;
-
-  // 진행 상황 표시
-  updateProgress();
-
-  // 시작 시 화살표 숨김
-  hideArrows();
-
-  // 가운데 단어 크게 표시 (1단계와 동일한 스타일 사용)
-  const container = document.createElement("div");
-  container.className = "word-container"; // 수직·수평 가운데 정렬
-  const wordDiv = document.createElement("div");
-  wordDiv.className = "word-card";        // 1단계와 동일한 글씨 크기
-  wordDiv.textContent = getDisplayWord(word);
-  container.appendChild(wordDiv);
-
-  stageContent.appendChild(container);
-
-  // 단어가 표시된 직후 엔진 준비
-  warmUpSpeechEngine();
-
-  // 공용 스피커 아이콘 활용
-  setTimeout(() => {
-    const speakerIcon = createSpeakerIcon(word);
-    speakerIcon.style.visibility = "visible";
-    stageContent.appendChild(speakerIcon);
-    
-    // 스피커 아이콘이 나타날 때 화살표도 다시 표시
-    showArrows();
-  }, 500);
-}
-
-function showStage4() {
-  stageContent.innerHTML = "";
-
-  const word = words[currentIndex];
-  if (!word) return;
-
-  // 진행 상황 표시
-  updateProgress();
-
-  // 시작 시 화살표 숨김
-  hideArrows();
-
-  const container = document.createElement("div");
-  container.className = "word-container";
-
-  const wordDiv = document.createElement("div");
-  wordDiv.className = "word-card";
-  container.appendChild(wordDiv);
-  stageContent.appendChild(container);
-
-  const letters = getDisplayWord(word).split("");
-  const spans = [];
-
-  letters.forEach(letter => {
-    const span = document.createElement("span");
-    span.textContent = letter;
-    span.className = "letter";
-    spans.push(span);
-    wordDiv.appendChild(span);
-  });
-
-  // 엔진 준비 (전체 단어 표시 시점)
-  warmUpSpeechEngine();
-
-  // 전체 단어를 먼저 검정색으로 보여줌
-  spans.forEach(span => {
-    span.classList.remove("active");
-  });
-
-  if (letters.length > 1) {
-    // 글자가 2개 이상일 때만 글자 단위 발음
-    spans.forEach((span, i) => {
-      setTimeout(() => {
-        spans.forEach(s => s.classList.remove("active"));
-        span.classList.add("active");
-        speakWord(getDisplayWord(span.textContent));
-      }, 2000 + i * 2000);
-    });
-  }
-
-  // 전체 단어 발음 타이밍 계산
-  // 글자가 여러 개면 마지막 글자 발음 끝난 뒤 2초 후
-  // 글자가 1개면 그냥 2초 후
-  const totalDelay = letters.length > 1
-    ? 2000 + (letters.length * 2000)
-    : 2000;
-
-  // 전체 단어 발음 + 전체 강조
-  setTimeout(() => {
-    spans.forEach(span => span.classList.add("active"));
-    speakWord(getDisplayWord(word));
-
-    // 전체 발음 후 스피커 아이콘 표시
-    setTimeout(() => {
-      showSpeakerIconStage4(word, spans);
-
-      // 스피커 아이콘이 나타날 때 화살표도 다시 표시
-      showArrows();
-    }, 1000);
-  }, totalDelay);
-}
-
-function showSpeakerIconStage4(word, spans) {
-  const speakerIcon = document.createElement("div");
-  speakerIcon.id = "speaker-icon";
-  speakerIcon.textContent = "🔊";
-  speakerIcon.className = "speaker-icon";
-
-  speakerIcon.onclick = () => {
-    // 스피커 아이콘 제거 + 화살표 숨김
-    speakerIcon.remove();
-    hideArrows();
-
-    // 전체 단어를 먼저 검정색으로 보여줌
-    spans.forEach(span => {
-      span.classList.remove("active");
-    });
-
-    const letters = getDisplayWord(word).split("");
-
-    if (letters.length > 1) {
-      // 글자가 2개 이상일 때만 글자 단위 발음
-      spans.forEach((span, i) => {
-        setTimeout(() => {
-          spans.forEach(s => s.classList.remove("active"));
-          span.classList.add("active");
-          speakWord(getDisplayWord(span.textContent));
-        }, 2000 + i * 2000);
-      });
-    }
-
-    // 전체 단어 발음 타이밍 계산
-    // 글자가 여러 개면 마지막 글자 발음 끝난 뒤 2초 후
-    // 글자가 1개면 그냥 2초 후
-    const totalDelay = letters.length > 1
-      ? 2000 + (letters.length * 2000)
-      : 2000;
-
-    // 전체 단어 발음 + 전체 강조
-    setTimeout(() => {
-      spans.forEach(span => span.classList.add("active"));
-      speakWord(getDisplayWord(word));
-
-      setTimeout(() => {
-        // 새 스피커 아이콘 표시
-        showSpeakerIconStage4(word, spans);
-
-        // 새 스피커 아이콘이 나타날 때 화살표도 다시 표시
-        showArrows();
-      }, 1000);
-    }, totalDelay);
-  };
-
-  stageContent.appendChild(speakerIcon);
-}
-
-function showStage5() {
-  stageContent.innerHTML = "";
-
-  const word = words[currentIndex];
-  if (!word) return;
-
-  // 진행 상황 표시
-  updateProgress();
-
-  // 시작 시 화살표 숨김
-  hideArrows();
-
-  // 위쪽 컨테이너
-  const topContainer = document.createElement("div");
-  topContainer.className = "stage5-top";
-
-  // 그림
-  const img = document.createElement("img");
-  img.src = getImageFile(word);
-  img.alt = getDisplayWord(word);
-  img.className = "word-image";
-  topContainer.appendChild(img);
-
-  // 네모 박스 (처음엔 숨김)
-  const boxContainer = document.createElement("div");
-  boxContainer.className = "box-container";
-  boxContainer.style.visibility = "hidden";
-
-  const boxes = [];
-  for (let i = 0; i < getDisplayWord(word).length; i++) {
-    const box = document.createElement("div");
-    box.className = "word-box";
-    boxContainer.appendChild(box);
-    boxes.push(box);
-  }
-  topContainer.appendChild(boxContainer);
-  stageContent.appendChild(topContainer);
-
-  // 그림 표시 직후 엔진 준비
-  warmUpSpeechEngine();
-
-  // 500ms 후 네모 박스 표시
-  setTimeout(() => {
-    boxContainer.style.visibility = "visible";
-
-    // 네모 박스 표시가 끝난 뒤 단어 발음 출력
-    setTimeout(() => {
-      speakWord(getDisplayWord(word));
-
-      // 글자 버튼 표시
-      setTimeout(() => {
-        const bottomContainer = document.createElement("div");
-        bottomContainer.className = "stage5-bottom";
-
-        const letters = getDisplayWord(word).split("");
-
-        let allLetters = [];
-        words.forEach(w => allLetters.push(...getDisplayWord(w).split("")));
-        allLetters = [...new Set(allLetters)];
-
-        let dummyLetters = allLetters.filter(l => !letters.includes(l));
-        dummyLetters = dummyLetters.sort(() => 0.5 - Math.random()).slice(0, Math.max(0, 6 - letters.length));
-
-        let options = [...letters, ...dummyLetters];
-        options = options.sort(() => 0.5 - Math.random());
-
-        let currentPos = 0;
-
-        options.forEach(letter => {
-          const btn = document.createElement("div");
-          btn.textContent = letter;
-          btn.className = "letter-btn";
-
-          btn.onclick = () => {
-            speakWord(letter);
-
-            if (btn.classList.contains("used")) return;
-
-            if (letter === letters[currentPos]) {
-              boxes[currentPos].textContent = letter;
-              btn.classList.add("used", "correct");
-              currentPos++;
-
-              if (currentPos === letters.length) {
-                setTimeout(() => {
-                  if (currentIndex < words.length - 1) {
-                    currentIndex++;
-                    showStage5();
-                  }
-                }, 2500);
-              }
-            } else {
-              btn.classList.add("wrong");
-              setTimeout(() => btn.classList.remove("wrong"), 500);
-            }
-          };
-
-          bottomContainer.appendChild(btn);
-        });
-
-        stageContent.appendChild(bottomContainer);
-
-        // 글자 버튼 표시 후 스피커 아이콘 출력
-        setTimeout(() => {
-          const speakerIcon = createSpeakerIcon(word, 1000);
-          speakerIcon.style.visibility = "visible";
-          stageContent.appendChild(speakerIcon);
-          
-          // 스피커 아이콘이 나타날 때 화살표도 다시 표시
-          showArrows();
-        }, 500);
-
-      }, 1000);
-    }, 500);
-  }, 500);
-}
-
-function warmUpSpeechEngine() {
-  const dummy = new SpeechSynthesisUtterance("준비");
-  dummy.lang = "ko-KR";
-  speechSynthesis.speak(dummy);
-  speechSynthesis.cancel();
-}
-
-function speakWord(text) {
-  // 엔진 준비 (첫 발음 끊김 방지)
-  warmUpSpeechEngine();
-
-  if ('speechSynthesis' in window) {
-    // 이전 발음 큐 초기화
-    speechSynthesis.cancel();
-
-    // 발음 객체 생성
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = "ko-KR";
-
-    // 한국어 음성 선택
-    const voices = speechSynthesis.getVoices();
-    const koreanVoice = voices.find(v => v.lang === "ko-KR");
-    if (koreanVoice) utterance.voice = koreanVoice;
-
-    // 안정화를 위해 짧은 지연 후 발음 시작
-    setTimeout(() => {
-      speechSynthesis.speak(utterance);
-    }, 500);
-  }
-}
-
-function showCurrentStage() {
-  if (currentStage === 1) {
-    showStage1();
-  } else if (currentStage === 2) {
-    showStage2();
-  } else if (currentStage === 3) {
-    showStage3();
-  } else if (currentStage === 4) {
-    showStage4();
-  } else if (currentStage === 5) {
-    showStage5();
-  }
-}
-
-function hideArrows() {
-  document.getElementById("prevArrow").style.visibility = "hidden";
-  document.getElementById("nextArrow").style.visibility = "hidden";
-}
-
-function showArrows() {
-  updateArrows(); // 현재 인덱스/스테이지에 맞게 다시 표시
-}
-
-function updateArrows() {
-  const prevArrow = document.getElementById("prevArrow");
-  const nextArrow = document.getElementById("nextArrow");
-
-  if (currentIndex > 0) {
-    prevArrow.style.visibility = "visible";
-    prevArrow.onclick = () => {
-      currentIndex--;
-      showCurrentStage();
-    };
-  } else {
-    prevArrow.style.visibility = "hidden";
-    prevArrow.onclick = null;
-  }
-
-  if (currentIndex < words.length - 1) {
-    nextArrow.style.visibility = "visible";
-    nextArrow.onclick = () => {
-      currentIndex++;
-      showCurrentStage();
-    };
-  } else {
-    nextArrow.style.visibility = "hidden";
-    nextArrow.onclick = null;
-  }
-}
-
-// ----------------------
-// Auto Mode 자동 진행
-// ----------------------
-async function startAutoMode() {
-  await runAutoStage(1);
-  await runAutoStage(2);
-  await runAutoStage(3);
-  await runAutoStage(4);
-  await runAutoStage(5);
-}
-
-// 버튼에 포커스 효과 주고 클릭하는 헬퍼 함수
-async function focusAndClickButton(stageText) {
-  const buttons = document.querySelectorAll(".menu button");
-  const targetButton = Array.from(buttons).find(btn => btn.textContent.includes(stageText));
-
-  if (targetButton) {
-    targetButton.classList.add("focused"); // 포커스 효과 적용
-    await delay(2000);                     // 잠시 보여줌
-    targetButton.click();                  // 클릭 실행
-    targetButton.classList.remove("focused"); // 클릭 후 제거
-  }
-}
-
-async function hoverAndClickNextArrow() {
-  const nextArrow = document.getElementById("nextArrow");
-  if (nextArrow) {
-    // hover 효과 적용
-    nextArrow.classList.add("hovered");
-    await delay(800); // 0.8초 정도 보여줌
-
-    // 클릭 실행
-    nextArrow.click();
-
-    // hover 효과 제거
-    nextArrow.classList.remove("hovered");
-  }
-}
-
-async function hoverAndClickHome() {
-  const homeIcon = document.getElementById("home-icon");
-  if (!homeIcon) {
-    console.warn("home-icon 요소를 찾을 수 없습니다.");
+  setEnabled(words.length > 0);
+  if (!words.length) {
+    setStatus("이 주차에 학습할 단어가 없어요. 다른 주차를 골라주세요.", true);
     return;
   }
-  console.warn("home-icon 요소를 찾았습니다.");
-  homeIcon.classList.add("hovered"); // hover 효과 강제 적용
-  await delay(800);                  // 잠시 보여줌
-  homeIcon.click();                  // 클릭 실행
-  homeIcon.classList.remove("hovered"); // 클릭 후 제거
+  updateUrl();
+  setStatus(`${weekSelect.value}주차 · 단어 ${words.length}개가 준비됐어요!`);
+  $("hero-image").src = imagePath(words[0]);
 }
 
-async function runAutoStage(stageNumber) {
-  await delay(2000);
-
-  switch (stageNumber) {
-    case 1:
-      await focusAndClickButton("1단계");
-      for (let i = 0; i < words.length; i++) {
-        await delay(5000);
-        await hoverAndClickNextArrow();
-      }
-      hoverAndClickHome();
-      break;
-
-  case 2:
-    await focusAndClickButton("2단계");
-    for (let i = 0; i < words.length; i++) {
-      await delay(6000); // DOM 반영 대기
-      // 현재 단어의 정답 그림 찾기 (표시용 단어 기준)
-      const displayWord = getDisplayWord(words[i]);
-      const correctImg = document.querySelector(`img[alt="${displayWord}"]`);
-      if (correctImg) {
-        correctImg.click(); // 실제 클릭처럼 동작
-      }
-    }
-    await delay(3000); // DOM 반영 대기
-    hoverAndClickHome();
-    break;
-
-  case 3:
-    await focusAndClickButton("3단계");
-    for (let i = 0; i < words.length; i++) {
-      await delay(5000);
-      await hoverAndClickNextArrow();
-    }
-    hoverAndClickHome();
-    break;
-
-  case 4:
-    await focusAndClickButton("4단계");
-    for (let i = 0; i < words.length; i++) {
-      const letters = getDisplayWord(words[i]).split("");
-
-      // 글자 단위 발음: 2초 후 시작 + 글자 수 × 2초
-      let totalDelay = 2000 + (letters.length > 1 ? letters.length * 2000 : 0);
-
-      // 전체 단어 발음: 마지막 글자 끝난 뒤 2초
-      totalDelay += 2000;
-
-      // 스피커 아이콘 표시: 전체 단어 발음 후 2초
-      totalDelay += 2000;
-
-      // 해당 단어 전체 흐름이 끝날 때까지 대기
-      await delay(totalDelay);
-
-      // 다음 단어로 넘어가기
-      await hoverAndClickNextArrow();
-    }
-    hoverAndClickHome();
-    break;
-
-  case 5:
-    await focusAndClickButton("5단계");
-  
-    for (let i = 0; i < words.length; i++) {
-      const word = getDisplayWord(words[i]); // 괄호 제거된 표시용 단어
-      const letters = word.split("");
-  
-      // 준비 시간 (단어 표시 후 2초)
-      await delay(7000);
-  
-      for (let j = 0; j < letters.length; j++) {
-        const btn = Array.from(document.querySelectorAll(".letter-btn"))
-          .find(el => el.textContent === letters[j] && !el.classList.contains("used"));
-  
-        if (btn) {
-          btn.click();
-        }
-  
-        // 글자마다 2.5초 간격
-        await delay(2500);
-      }
-    }
-    await delay(3000);
-    hoverAndClickHome();
-    break;
+async function loadSet(version, requestedWeek = 1) {
+  const requestId = ++loadId;
+  setEnabled(false);
+  weekSelect.disabled = true;
+  setStatus("단어를 불러오는 중이에요.");
+  try {
+    const response = await fetch(sets[version]);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const text = await response.text();
+    if (requestId !== loadId) return;
+    weeks = text.replace(/^\uFEFF/, "").trim().split(/\r?\n/).map(line =>
+      line.split(",").map(word => word.trim()).filter(Boolean)
+    );
+    if (!weeks.some(week => week.length)) throw new Error("단어 목록이 비어 있습니다.");
+    weekSelect.replaceChildren();
+    weeks.forEach((week, index) => {
+      const option = document.createElement("option");
+      option.value = String(index + 1);
+      option.textContent = `${index + 1}주차`;
+      option.disabled = week.length === 0;
+      weekSelect.appendChild(option);
+    });
+    const chosen = Number.isInteger(requestedWeek) && weeks[requestedWeek - 1]?.length
+      ? requestedWeek : weeks.findIndex(week => week.length) + 1;
+    weekSelect.value = String(chosen);
+    weekSelect.disabled = false;
+    selectWeek();
+  } catch (error) {
+    if (requestId !== loadId) return;
+    console.error("단어 목록을 불러오지 못했습니다.", error);
+    weeks = [];
+    words = [];
+    setEnabled(false);
+    setStatus("단어를 불러오지 못했어요. 로컬 웹 서버로 실행했는지 확인하고 새로고침해 주세요.", true);
   }
 }
 
-function delay(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
+function imagePath(word) {
+  const extension = versionSelect.value === "1" && word === "에어컨" ? "svg" : "png";
+  return `img_v${versionSelect.value}/${encodeURIComponent(word)}.${extension}`;
 }
+
+function makeImage(word, className = "") {
+  const image = document.createElement("img");
+  image.src = imagePath(word);
+  image.alt = displayWord(word);
+  image.className = className;
+  image.addEventListener("error", () => {
+    image.alt = `${displayWord(word)} 그림을 불러오지 못했어요`;
+    console.error("그림을 불러오지 못했습니다:", image.src);
+    showFeedback("그림을 불러오지 못했어요. 이미지 파일을 확인해 주세요.", true);
+  });
+  return image;
+}
+
+function speak(text) {
+  if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) {
+    showFeedback("이 브라우저에서는 소리 듣기를 지원하지 않아요.", true);
+    return;
+  }
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = "ko-KR";
+  utterance.rate = 0.9;
+  const voice = speechSynthesis.getVoices().find(item => item.lang.toLowerCase().startsWith("ko"));
+  if (voice) utterance.voice = voice;
+  utterance.onerror = event => {
+    if (event.error !== "interrupted" && event.error !== "canceled") {
+      console.error("음성을 재생하지 못했습니다:", event.error);
+      showFeedback("소리를 재생하지 못했어요. 기기의 음성 설정을 확인해 주세요.", true);
+    }
+  };
+  speechSynthesis.cancel();
+  speechSynthesis.speak(utterance);
+}
+
+function cancelSpeech() {
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+}
+
+function showFeedback(message, isError = false) {
+  feedback.textContent = message;
+  feedback.classList.toggle("error", isError);
+}
+
+function later(callback, delay, id = renderId) {
+  setTimeout(() => {
+    if (id === renderId && !stage.hidden) callback();
+  }, delay);
+}
+
+function showHome() {
+  renderId++;
+  cancelSpeech();
+  stage.hidden = true;
+  home.hidden = false;
+  document.body.classList.remove("is-playing");
+  window.scrollTo(0, 0);
+}
+
+function startStage(number) {
+  if (!words.length) return;
+  currentStage = number;
+  currentIndex = 0;
+  home.hidden = true;
+  stage.hidden = false;
+  stage.dataset.stage = String(number);
+  document.body.classList.add("is-playing");
+  $("stage-title").textContent = stages[number - 1].title;
+  $("stage-description").textContent = stages[number - 1].description;
+  $("stage-label").textContent = `PLAY 0${number}`;
+  $("stage-week").textContent = `모음 ${versionSelect.value} · ${weekSelect.value}주차`;
+  window.scrollTo(0, 0);
+  render();
+}
+
+function move(offset) {
+  const next = currentIndex + offset;
+  if (next < 0 || next >= words.length) return;
+  currentIndex = next;
+  render();
+}
+
+function createWord(text, className = "large-word") {
+  const element = document.createElement("div");
+  element.className = className;
+  element.textContent = text;
+  return element;
+}
+
+function complete() {
+  if (solved) return;
+  solved = true;
+  showFeedback(currentIndex === words.length - 1 ? "참 잘했어요! 마지막 단어까지 완성했어요 ✨" : "정답이에요! 참 잘했어요 ✨");
+  if (currentIndex < words.length - 1) later(() => move(1), 1500);
+}
+
+function renderPictureQuiz(word) {
+  content.append(createWord(displayWord(word)));
+  const prompt = createWord("단어와 알맞은 그림을 골라주세요", "prompt");
+  content.append(prompt);
+  const choices = document.createElement("div");
+  choices.className = "choice-grid";
+  const alternatives = shuffle(words.filter(item => displayWord(item) !== displayWord(word)));
+  const distinct = [];
+  alternatives.forEach(item => {
+    if (!distinct.some(other => displayWord(other) === displayWord(item))) distinct.push(item);
+  });
+  shuffle([word, ...distinct.slice(0, 2)]).forEach(choice => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "image-choice";
+    button.setAttribute("aria-label", `${displayWord(choice)} 그림`);
+    button.append(makeImage(choice));
+    button.addEventListener("click", () => {
+      if (solved) return;
+      speak(displayWord(choice));
+      if (choice === word) {
+        button.classList.add("correct");
+        complete();
+      } else {
+        button.classList.add("wrong");
+        showFeedback("괜찮아요! 다시 한번 골라볼까요?", true);
+      }
+    });
+    choices.append(button);
+  });
+  content.append(choices);
+}
+
+function renderLetters(word) {
+  const letters = Array.from(displayWord(word));
+  const display = document.createElement("div");
+  display.className = "large-word";
+  letters.forEach(letter => {
+    const span = document.createElement("span");
+    span.className = "letter-unit";
+    span.textContent = letter;
+    display.append(span);
+  });
+  content.append(display, createWord("소리를 듣고 함께 따라 해요", "prompt"));
+  return () => {
+    const id = ++renderId;
+    const spans = [...display.children];
+    spans.forEach(span => span.classList.remove("active"));
+    if (letters.length > 1) {
+      letters.forEach((letter, index) => later(() => {
+        spans.forEach(span => span.classList.remove("active"));
+        spans[index].classList.add("active");
+        speak(letter);
+      }, index * 1500, id));
+    }
+    later(() => {
+      spans.forEach(span => span.classList.add("active"));
+      speak(displayWord(word));
+    }, letters.length > 1 ? letters.length * 1500 : 0, id);
+  };
+}
+
+function renderSpelling(word) {
+  const letters = Array.from(displayWord(word));
+  const top = document.createElement("div");
+  top.className = "word-display";
+  top.append(makeImage(word, "word-image"));
+  const slots = document.createElement("div");
+  slots.className = "slots";
+  const boxes = letters.map(() => {
+    const box = document.createElement("span");
+    box.className = "slot empty";
+    slots.append(box);
+    return box;
+  });
+  top.append(slots);
+  content.append(top, createWord("글자를 순서대로 골라주세요", "prompt"));
+  const options = document.createElement("div");
+  options.className = "letters";
+  const extras = [...new Set(words.flatMap(item => Array.from(displayWord(item))))]
+    .filter(letter => !letters.includes(letter));
+  let position = 0;
+  shuffle([...letters, ...shuffle(extras).slice(0, Math.max(0, 6 - letters.length))]).forEach(letter => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "letter-choice";
+    button.textContent = letter;
+    button.addEventListener("click", () => {
+      if (solved || button.disabled) return;
+      speak(letter);
+      if (letter === letters[position]) {
+        boxes[position].textContent = letter;
+        boxes[position].classList.remove("empty");
+        button.classList.add("correct");
+        button.disabled = true;
+        position++;
+        if (position === letters.length) complete();
+        else showFeedback("좋아요! 다음 글자도 찾아볼까요?");
+      } else {
+        button.classList.add("wrong");
+        showFeedback("괜찮아요! 다른 글자를 골라볼까요?", true);
+        later(() => button.classList.remove("wrong"), 700);
+      }
+    });
+    options.append(button);
+  });
+  content.append(options);
+}
+
+function render() {
+  renderId++;
+  cancelSpeech();
+  solved = false;
+  content.replaceChildren();
+  showFeedback("");
+  const word = words[currentIndex];
+  const label = displayWord(word);
+  $("progress-text").textContent = `${currentIndex + 1} / ${words.length}`;
+  const percent = Math.round(((currentIndex + 1) / words.length) * 100);
+  $("progress-fill").style.width = `${percent}%`;
+  document.querySelector(".progress-track").setAttribute("aria-valuenow", String(percent));
+  $("previous").disabled = currentIndex === 0;
+  $("next").disabled = currentIndex === words.length - 1;
+  $("speaker").onclick = () => speak(label);
+  if (currentStage === 1) {
+    const display = document.createElement("div");
+    display.className = "word-display";
+    display.append(makeImage(word, "word-image"), createWord(label));
+    content.append(display, createWord("그림을 보고 단어를 읽어보세요", "prompt"));
+    later(() => speak(label), 400);
+  } else if (currentStage === 2) {
+    renderPictureQuiz(word);
+  } else if (currentStage === 3) {
+    content.append(createWord(label), createWord("큰 소리로 읽어볼까요?", "prompt"));
+  } else if (currentStage === 4) {
+    const playLetters = renderLetters(word);
+    $("speaker").onclick = playLetters;
+    later(playLetters, 400);
+  } else {
+    renderSpelling(word);
+    later(() => speak(label), 400);
+  }
+}
+
+function stopDemo() {
+  if (demoRunning) setStatus("자동 보기를 멈췄어요.");
+  demoId++;
+  demoRunning = false;
+  $("demo").textContent = "▷ 자동으로 보기";
+  setEnabled(words.length > 0);
+}
+
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function runDemo() {
+  if (demoRunning) {
+    stopDemo();
+    return;
+  }
+  if (!words.length) return;
+  const id = ++demoId;
+  demoRunning = true;
+  $("demo").textContent = "■ 자동 보기 중지";
+  setStatus("자동으로 다섯 가지 놀이를 보여드려요. 직접 조작하면 자동 보기가 멈춰요.");
+  for (let number = 1; number <= stages.length; number++) {
+    if (id !== demoId) return;
+    startStage(number);
+    for (let index = 0; index < words.length; index++) {
+      if (id !== demoId) return;
+      const word = words[index];
+      await wait(number === 4 ? Math.max(2500, Array.from(displayWord(word)).length * 1500 + 1000) : 1800);
+      if (id !== demoId) return;
+      if (number === 2) {
+        const answer = [...content.querySelectorAll(".image-choice")]
+          .find(button => button.getAttribute("aria-label") === `${displayWord(word)} 그림`);
+        if (answer) answer.click();
+      } else if (number === 5) {
+        for (const letter of Array.from(displayWord(word))) {
+          if (id !== demoId) return;
+          const button = [...content.querySelectorAll(".letter-choice")]
+            .find(item => !item.disabled && item.textContent === letter);
+          if (button) button.click();
+          await wait(600);
+        }
+      } else if (index < words.length - 1) {
+        move(1);
+      }
+      if ((number === 2 || number === 5) && index < words.length - 1) await wait(1600);
+    }
+    await wait(1600);
+  }
+  if (id === demoId) {
+    stopDemo();
+    showHome();
+    setStatus("다섯 가지 놀이를 모두 살펴봤어요!");
+  }
+}
+
+versionSelect.addEventListener("change", () => { stopDemo(); loadSet(versionSelect.value); });
+weekSelect.addEventListener("change", () => { stopDemo(); selectWeek(); });
+$("shuffle").addEventListener("click", () => {
+  stopDemo();
+  words = shuffle(words);
+  setStatus("단어 순서를 섞었어요! 새로운 순서로 놀아볼까요?");
+});
+$("demo").addEventListener("click", runDemo);
+stageButtons.forEach(button => button.addEventListener("click", () => {
+  stopDemo();
+  startStage(Number(button.dataset.stage));
+}));
+$("home-button").addEventListener("click", () => { stopDemo(); showHome(); });
+$("previous").addEventListener("click", () => { stopDemo(); move(-1); });
+$("next").addEventListener("click", () => { stopDemo(); move(1); });
+content.addEventListener("pointerdown", () => { if (demoRunning) stopDemo(); });
+$("speaker").addEventListener("pointerdown", () => { if (demoRunning) stopDemo(); });
+document.addEventListener("keydown", event => {
+  if (event.key === "F5") {
+    event.preventDefault();
+    runDemo();
+  } else if (demoRunning && event.key !== "Tab") {
+    stopDemo();
+  }
+});
+
+const params = new URLSearchParams(location.search);
+const requestedVersion = params.get("v");
+versionSelect.value = Object.hasOwn(sets, requestedVersion) ? requestedVersion : "1";
+const weekMatch = /^Week(\d+)$/i.exec(params.get("week") || "");
+loadSet(versionSelect.value, weekMatch ? Number(weekMatch[1]) : 1);
