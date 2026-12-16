@@ -114,8 +114,7 @@ async function loadSet(version, requestedWeek = 1) {
 }
 
 function imagePath(word) {
-  const extension = versionSelect.value === "1" && word === "에어컨" ? "svg" : "png";
-  return `img_v${versionSelect.value}/${encodeURIComponent(word)}.${extension}`;
+  return `img_v${versionSelect.value}/${encodeURIComponent(word)}.png`;
 }
 
 function makeImage(word, className = "") {
